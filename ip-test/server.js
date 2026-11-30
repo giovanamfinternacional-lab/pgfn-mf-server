@@ -55,6 +55,7 @@ app.get('/run-test', async (req, res) => {
     push('Lançando Chromium headless...');
     browser = await chromium.launch({
       headless: true,
+      channel: 'chromium', // força o binário completo do Chromium, não o chromium_headless_shell
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
     const context = await browser.newContext({
