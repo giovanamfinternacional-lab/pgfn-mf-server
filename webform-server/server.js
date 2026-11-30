@@ -107,6 +107,32 @@ app.post('/criar-empresa', checkApiKey, async (req, res) => {
     await page.goto(PUBLIC_FORM_URL, { waitUntil: 'networkidle', timeout: 60000 });
     push('Página carregada.');
 
+    // BUG CRÍTICO descoberto em 30/11/2026: o campo TELEFONE (#b24-form-field-3)
+    // às vezes já vem com o valor "+55" sozinho (telefone incompleto, só o
+    // código do país) mesmo sem preenchermos nada — provável autofill do
+    // Chromium/locale pt-BR. Um telefone "+55" sozinho faz a validação
+    // client-side do Bitrix REJEITAR a submissão SILENCIOSAMENTE: o clique em
+    // "Enviar" não dispara nenhum erro visível nem requisição de rede, o form
+    // só volta ao topo com o campo telefone focado. Testado manualmente: com
+    // o campo telefone 100% vazio, a submissão funciona perfeitamente; com
+    // "+55" sozinho, ela falha sempre. Por isso, limpamos este campo
+    // explicitamente logo após carregar a página, ANTES de qualquer outro
+    // preenchimento, independente do que o autofill tenha colocado nele.
+    try {
+      await page.evaluate(() => {
+        const tel = document.getElementById('b24-form-field-3');
+        if (tel) {
+          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          nativeSetter.call(tel, '');
+          tel.dispatchEvent(new Event('input', { bubbles: true }));
+          tel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+      push('Campo TELEFONE limpo preventivamente (evita autofill "+55" incompleto que bloqueia a submissão).');
+    } catch (e) {
+      push(`AVISO: falha ao limpar campo TELEFONE preventivamente: ${e.message.split('\n')[0]}`);
+    }
+
     // Campo DATA ABERTURA (#b24-form-field-5) é um <input readonly> controlado
     // por um widget de date-picker/calendário. .click() abre o calendário, mas
     // .fill() nunca funciona em campo readonly (Playwright recusa e estoura
