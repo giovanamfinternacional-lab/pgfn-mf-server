@@ -195,17 +195,49 @@ app.post('/criar-empresa', checkApiKey, async (req, res) => {
       return res.status(500).json({ success: false, nomeEmpresa: data.nomeEmpresa, log });
     }
 
+    // Pequena pausa antes de enviar: em testes seguidos observou-se que clicar
+    // em "Enviar" imediatamente após selecionar o combobox PORTE NA RECEITA
+    // (sem dar tempo do estado interno do form se estabilizar) faz a submissão
+    // falhar silenciosamente — o form reseta sem erro visível e sem disparar a
+    // chamada de rede crm.site.form.fill.
+    await page.waitForTimeout(800);
+
     push('Clicando em "Enviar" e aguardando resposta da submissão...');
 
     const [response] = await Promise.all([
-      page.waitForResponse((resp) => resp.url().includes('crm.site.form.fill'), { timeout: 20000 }).catch((e) => {
+      page.waitForResponse((resp) => resp.url().includes('crm.site.form.fill'), { timeout: 30000 }).catch((e) => {
         push(`Timeout/erro aguardando resposta de rede: ${e.message}`);
         return null;
       }),
       submitBtn.click({ timeout: 5000 }),
     ]);
 
-    if (!response) {
+    // Se não capturamos a resposta de rede na primeira tentativa, tenta
+    // clicar em "Enviar" novamente — pode ser que o clique não tenha
+    // registrado (overlay, estado do form) e o form ainda esteja preenchido
+    // e pronto para envio.
+    let finalResponse = response;
+    if (!finalResponse) {
+      push('Tentando novamente: clicando em "Enviar" uma segunda vez...');
+      try {
+        const stillThere = await submitBtn.count();
+        if (stillThere > 0) {
+          const [retryResponse] = await Promise.all([
+            page.waitForResponse((resp) => resp.url().includes('crm.site.form.fill'), { timeout: 20000 }).catch((e) => {
+              push(`Timeout/erro na 2ª tentativa: ${e.message}`);
+              return null;
+            }),
+            submitBtn.click({ timeout: 5000 }),
+          ]);
+          finalResponse = retryResponse;
+        } else {
+          push('Botão "Enviar" não está mais presente (form pode ter resetado).');
+        }
+      } catch (e) {
+        push(`AVISO: falha na 2ª tentativa de clicar em Enviar: ${e.message.split('\n')[0]}`);
+      }
+    }
+    if (!finalResponse) {
       push('Nenhuma resposta de rede capturada para crm.site.form.fill.');
       const bodyText = await page.locator('body').innerText().catch(() => '(falha ao ler texto da página)');
       push(`Texto visível da página após o clique: ${bodyText.slice(0, 500)}`);
@@ -213,8 +245,8 @@ app.post('/criar-empresa', checkApiKey, async (req, res) => {
       return res.json({ success: false, nomeEmpresa: data.nomeEmpresa, log });
     }
 
-    const status = response.status();
-    const body = await response.text();
+    const status = finalResponse.status();
+    const body = await finalResponse.text();
     push(`Resposta recebida. HTTP status: ${status}`);
     push(`Corpo da resposta: ${body}`);
 
