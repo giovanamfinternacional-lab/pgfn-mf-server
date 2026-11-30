@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: webform-mf-prospeccao
+    env: node
+    rootDir: webform-server
+    plan: free
+    buildCommand: PLAYWRIGHT_BROWSERS_PATH=0 npm install
+    startCommand: node server.js
+    envVars:
+      - key: PLAYWRIGHT_BROWSERS_PATH
+        value: 0
+      - key: WEBFORM_API_KEY
+        sync: false

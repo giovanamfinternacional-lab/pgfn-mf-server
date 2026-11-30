@@ -1,0 +1,18 @@
+{
+  "name": "webform-mf-prospeccao",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor de produção: cria empresas no Bitrix24 M&F via webform público (Playwright), contornando o bloqueio de escrita da REST API.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "postinstall": "PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install --no-shell chromium"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "playwright": "^1.48.0"
+  },
+  "engines": {
+    "node": "20.x"
+  }
+}
