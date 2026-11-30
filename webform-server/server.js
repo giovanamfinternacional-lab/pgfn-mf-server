@@ -107,13 +107,34 @@ app.post('/criar-empresa', checkApiKey, async (req, res) => {
     await page.goto(PUBLIC_FORM_URL, { waitUntil: 'networkidle', timeout: 60000 });
     push('Página carregada.');
 
+    // Campo DATA ABERTURA (#b24-form-field-5) é um <input readonly> controlado
+    // por um widget de date-picker/calendário. .click() abre o calendário, mas
+    // .fill() nunca funciona em campo readonly (Playwright recusa e estoura
+    // timeout). Confirmado via inspeção do DOM em 30/11/2026: setar o .value
+    // via setter nativo + disparar eventos input/change funciona perfeitamente
+    // e nem chega a abrir o calendário — evitando também o problema do overlay
+    // bloqueando cliques em campos seguintes.
+    if (data.dataAbertura) {
+      try {
+        await page.evaluate((value) => {
+          const field = document.getElementById('b24-form-field-5');
+          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          nativeSetter.call(field, value);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+        }, data.dataAbertura);
+        push(`Preenchido #b24-form-field-5 (DATA ABERTURA, via JS) = "${data.dataAbertura}"`);
+      } catch (e) {
+        push(`AVISO: falha ao preencher DATA ABERTURA via JS: ${e.message.split('\n')[0]}`);
+      }
+    }
+
     // Campos de texto simples (id -> valor), na ordem do formulário.
     const textFields = {
       'b24-form-field-1': data.contatoNome || '',
       'b24-form-field-2': data.contatoSobrenome || '',
       'b24-form-field-3': data.telefone || '',
       'b24-form-field-4': data.email || '',
-      'b24-form-field-5': data.dataAbertura || '', // dd/mm/aaaa
       'b24-form-field-7': data.nomeEmpresa || '',
       'b24-form-field-8': data.cnpj || '',
       'b24-form-field-9': data.endereco || '',
@@ -142,19 +163,6 @@ app.post('/criar-empresa', checkApiKey, async (req, res) => {
         push(`Preenchido #${id} = "${value}"`);
       } catch (e) {
         push(`AVISO: falha ao preencher #${id}: ${e.message.split('\n')[0]}`);
-      }
-
-      // O campo DATA ABERTURA (#b24-form-field-5) abre um date-picker/calendário
-      // sobreposto na tela ao ser clicado. Se não for fechado, esse overlay continua
-      // interceptando cliques nos campos seguintes (7, 8, 9, 10...), fazendo-os
-      // falhar silenciosamente por timeout. Fecha com Escape e aguarda sumir.
-      if (id === 'b24-form-field-5') {
-        try {
-          await page.keyboard.press('Escape');
-          await page.waitForTimeout(300);
-        } catch (e) {
-          push(`AVISO: falha ao fechar o date-picker após DATA ABERTURA: ${e.message}`);
-        }
       }
     }
 
