@@ -128,11 +128,33 @@ app.post('/criar-empresa', checkApiKey, async (req, res) => {
       if (!value) continue; // deixa em branco se não enviado
       try {
         const locator = page.locator(`#${id}`);
-        await locator.click({ timeout: 5000 });
+        try {
+          await locator.click({ timeout: 5000 });
+        } catch (clickErr) {
+          // Provável overlay (ex.: date-picker de um campo anterior) ainda cobrindo a
+          // tela. Tenta fechar com Escape e clicar de novo antes de desistir.
+          push(`Clique em #${id} falhou na 1ª tentativa (${clickErr.message.split('\n')[0]}), tentando fechar possível overlay e repetir...`);
+          await page.keyboard.press('Escape').catch(() => {});
+          await page.waitForTimeout(300);
+          await locator.click({ timeout: 5000 });
+        }
         await locator.fill(value, { timeout: 5000 });
         push(`Preenchido #${id} = "${value}"`);
       } catch (e) {
-        push(`AVISO: falha ao preencher #${id}: ${e.message}`);
+        push(`AVISO: falha ao preencher #${id}: ${e.message.split('\n')[0]}`);
+      }
+
+      // O campo DATA ABERTURA (#b24-form-field-5) abre um date-picker/calendário
+      // sobreposto na tela ao ser clicado. Se não for fechado, esse overlay continua
+      // interceptando cliques nos campos seguintes (7, 8, 9, 10...), fazendo-os
+      // falhar silenciosamente por timeout. Fecha com Escape e aguarda sumir.
+      if (id === 'b24-form-field-5') {
+        try {
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(300);
+        } catch (e) {
+          push(`AVISO: falha ao fechar o date-picker após DATA ABERTURA: ${e.message}`);
+        }
       }
     }
 
